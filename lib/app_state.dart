@@ -1,0 +1,353 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'models.dart';
+import 'services/download_service.dart';
+import 'services/youtube_service.dart';
+
+/// All app state. Everything the kid sees is filtered to [channels], the
+/// parent-approved list.
+class AppState extends ChangeNotifier {
+  AppState(this._prefs, {YoutubeService? yt}) : yt = yt ?? YoutubeService() {
+    _downloads = DownloadService(this.yt);
+  }
+
+  final SharedPreferences _prefs;
+  final YoutubeService yt;
+  late final DownloadService _downloads;
+
+  static const _kChannels = 'channels';
+  static const _kCatalog = 'catalog';
+  static const _kDownloads = 'downloads';
+  static const _kHistory = 'history';
+  static const _kPin = 'pinHash';
+  static const _kDownloadsOn = 'downloadsEnabled';
+  static const _kForceOffline = 'forceOffline';
+
+  List<ApprovedChannel> channels = [];
+  Map<String, List<VideoItem>> _catalog = {}; // channelId -> videos
+  Map<String, DownloadedVideo> _saved = {}; // videoId -> download
+  final Map<String, double> downloading = {}; // videoId -> progress
+  List<String> _history = []; // most recent first: "videoId|channelId"
+
+  bool online = true;
+  bool refreshing = false;
+  String? lastError;
+  StreamSubscription<List<ConnectivityResult>>? _connSub;
+
+  // ---- Settings ----
+  bool get hasPin => _prefs.getString(_kPin) != null;
+  bool get downloadsEnabled => _prefs.getBool(_kDownloadsOn) ?? true;
+  bool get forceOffline => _prefs.getBool(_kForceOffline) ?? false;
+  bool get offline => forceOffline || !online;
+  bool get canDownload => !kIsWeb && downloadsEnabled;
+
+  Set<String> get approvedIds => channels.map((c) => c.id).toSet();
+
+  @visibleForTesting
+  Future<void> loadForTest() async => _loadStored();
+
+  void _loadStored() {
+    channels = _readList(_kChannels).map(ApprovedChannel.fromJson).toList();
+    _saved = {
+      for (final d in _readList(_kDownloads).map(DownloadedVideo.fromJson)) d.video.id: d,
+    };
+    _history = _prefs.getStringList(_kHistory) ?? [];
+    final rawCatalog = _prefs.getString(_kCatalog);
+    if (rawCatalog != null) {
+      final m = jsonDecode(rawCatalog) as Map<String, dynamic>;
+      _catalog = m.map((k, v) => MapEntry(
+          k, (v as List).map((e) => VideoItem.fromJson(e as Map<String, dynamic>)).toList()));
+    }
+  }
+
+  Future<void> init() async {
+    _loadStored();
+
+    if (!kIsWeb) {
+      // Drop records whose files were removed, and leftovers from crashes.
+      final missing = <String>[];
+      for (final d in _saved.values) {
+        if (!await _downloads.exists(d)) missing.add(d.video.id);
+      }
+      missing.forEach(_saved.remove);
+      if (missing.isNotEmpty) await _persistDownloads();
+      unawaited(_downloads.cleanPartials().catchError((_) {}));
+    }
+
+    try {
+      final conn = Connectivity();
+      online = _isOnline(await conn.checkConnectivity());
+      _connSub = conn.onConnectivityChanged.listen((r) {
+        final now = _isOnline(r);
+        if (now != online) {
+          online = now;
+          notifyListeners();
+          if (online && _catalog.isEmpty) refresh();
+        }
+      });
+    } catch (_) {
+      online = true;
+    }
+
+    notifyListeners();
+    if (!offline) unawaited(refresh());
+  }
+
+  static bool _isOnline(List<ConnectivityResult> r) =>
+      r.any((e) => e != ConnectivityResult.none);
+
+  // ---- Catalog ----
+
+  Future<void> refresh() async {
+    if (offline || refreshing || channels.isEmpty) return;
+    refreshing = true;
+    lastError = null;
+    notifyListeners();
+    final errors = <String>[];
+    await Future.wait(channels.map((c) async {
+      try {
+        _catalog[c.id] = await yt.fetchChannelVideos(c);
+      } catch (e) {
+        errors.add(c.title);
+      }
+    }));
+    if (errors.isNotEmpty) {
+      lastError = kIsWeb
+          ? 'Videos can only be loaded in the phone app. Browsers block access to YouTube from other websites.'
+          : "Couldn't load: ${errors.join(', ')}";
+    }
+    refreshing = false;
+    await _persistCatalog();
+    notifyListeners();
+  }
+
+  List<VideoItem> get _allOnline => [
+        for (final c in channels) ...?_catalog[c.id],
+      ];
+
+  /// Saved videos from channels that are still approved.
+  List<DownloadedVideo> get savedVideos {
+    final ids = approvedIds;
+    final list = _saved.values.where((d) => ids.contains(d.video.channelId)).toList()
+      ..sort((a, b) => b.savedAt.compareTo(a.savedAt));
+    return list;
+  }
+
+  DownloadedVideo? savedFor(String videoId) {
+    final d = _saved[videoId];
+    if (d == null || !approvedIds.contains(d.video.channelId)) return null;
+    return d;
+  }
+
+  /// Home feed. Online: newest uploads from approved channels, nudged toward
+  /// channels the kid watches most, skipping things just watched.
+  /// Offline: everything saved on the phone.
+  List<VideoItem> homeFeed({String? channelId, int seed = 0}) {
+    if (offline) {
+      return savedVideos
+          .map((d) => d.video)
+          .where((v) => !v.isShort && (channelId == null || v.channelId == channelId))
+          .toList();
+    }
+    final pool = _allOnline.where((v) => !v.isShort && (channelId == null || v.channelId == channelId));
+    return _rank(pool.toList(), seed);
+  }
+
+  List<VideoItem> shortsFeed({int seed = 0}) {
+    if (offline) {
+      return savedVideos.map((d) => d.video).where((v) => v.isShort).toList();
+    }
+    return _rank(_allOnline.where((v) => v.isShort).toList(), seed);
+  }
+
+  /// "Up next" for the watch page: same channel first, then the rest.
+  List<VideoItem> upNext(VideoItem current) {
+    final feed = homeFeed().where((v) => v.id != current.id).toList();
+    feed.sort((a, b) {
+      final sa = a.channelId == current.channelId ? 0 : 1;
+      final sb = b.channelId == current.channelId ? 0 : 1;
+      return sa - sb;
+    });
+    return feed.take(20).toList();
+  }
+
+  List<VideoItem> _rank(List<VideoItem> pool, int seed) {
+    final rnd = Random(seed);
+    final counts = <String, int>{};
+    for (final h in _history) {
+      final ch = h.split('|').last;
+      counts[ch] = (counts[ch] ?? 0) + 1;
+    }
+    final recent = _history.take(15).map((h) => h.split('|').first).toSet();
+    final scored = <(double, VideoItem)>[];
+    final seenPerChannel = <String, int>{};
+    for (final v in pool) {
+      final perChannelIndex = seenPerChannel[v.channelId] ?? 0;
+      seenPerChannel[v.channelId] = perChannelIndex + 1;
+      var score = 1.0 / (1 + perChannelIndex * 0.15); // newer first within a channel
+      score *= 1 + log(1 + (counts[v.channelId] ?? 0)) * 0.3; // favourite channels
+      if (recent.contains(v.id)) score *= 0.2; // just watched
+      score *= 0.75 + rnd.nextDouble() * 0.5; // a little variety
+      scored.add((score, v));
+    }
+    scored.sort((a, b) => b.$1.compareTo(a.$1));
+    return scored.map((e) => e.$2).toList();
+  }
+
+  // ---- Search (only approved channels) ----
+
+  List<VideoItem> searchLocal(String q) {
+    final words = q.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    if (words.isEmpty) return [];
+    final source = offline ? savedVideos.map((d) => d.video) : _allOnline;
+    final seen = <String>{};
+    return source.where((v) {
+      final hay = '${v.title} ${v.channelTitle}'.toLowerCase();
+      return words.every(hay.contains) && seen.add(v.id);
+    }).toList();
+  }
+
+  Future<List<VideoItem>> search(String q) async {
+    final local = searchLocal(q);
+    if (offline) return local;
+    try {
+      final remote = await yt.search(q, approvedIds);
+      final seen = local.map((v) => v.id).toSet();
+      return [...local, ...remote.where((v) => seen.add(v.id))];
+    } catch (_) {
+      return local;
+    }
+  }
+
+  // ---- Watching & downloading ----
+
+  /// Called when a video starts playing. Records it and saves it for offline.
+  void onWatched(VideoItem v) {
+    _history.remove('${v.id}|${v.channelId}');
+    _history.insert(0, '${v.id}|${v.channelId}');
+    if (_history.length > 300) _history = _history.sublist(0, 300);
+    _prefs.setStringList(_kHistory, _history);
+    unawaited(startDownload(v));
+  }
+
+  Future<void> startDownload(VideoItem v) async {
+    if (!canDownload || offline) return;
+    if (!approvedIds.contains(v.channelId)) return;
+    if (_saved.containsKey(v.id) || downloading.containsKey(v.id)) return;
+    downloading[v.id] = 0;
+    notifyListeners();
+    var lastNotify = DateTime.now();
+    try {
+      final d = await _downloads.download(v, (p) {
+        downloading[v.id] = p;
+        if (DateTime.now().difference(lastNotify).inMilliseconds > 500) {
+          lastNotify = DateTime.now();
+          notifyListeners();
+        }
+      });
+      _saved[v.id] = d;
+      await _persistDownloads();
+    } catch (e) {
+      debugPrint('Download failed for ${v.id}: $e');
+    } finally {
+      downloading.remove(v.id);
+      notifyListeners();
+    }
+  }
+
+  Future<void> deleteDownload(String videoId) async {
+    final d = _saved.remove(videoId);
+    if (d != null) await _downloads.delete(d);
+    await _persistDownloads();
+    notifyListeners();
+  }
+
+  Future<void> deleteAllDownloads() async {
+    for (final d in _saved.values.toList()) {
+      await _downloads.delete(d);
+    }
+    _saved.clear();
+    await _persistDownloads();
+    notifyListeners();
+  }
+
+  int get savedBytes => _saved.values.fold(0, (a, d) => a + d.bytes);
+
+  // ---- Parent controls ----
+
+  static String _hash(String pin) => sha256.convert(utf8.encode('kidtube:$pin')).toString();
+
+  bool checkPin(String pin) => _prefs.getString(_kPin) == _hash(pin);
+
+  Future<void> setPin(String pin) async {
+    await _prefs.setString(_kPin, _hash(pin));
+    notifyListeners();
+  }
+
+  Future<void> setDownloadsEnabled(bool on) async {
+    await _prefs.setBool(_kDownloadsOn, on);
+    notifyListeners();
+  }
+
+  Future<void> setForceOffline(bool on) async {
+    await _prefs.setBool(_kForceOffline, on);
+    notifyListeners();
+    if (!offline && _catalog.isEmpty) unawaited(refresh());
+  }
+
+  /// Looks up and approves a channel. Returns it so the UI can confirm.
+  Future<ApprovedChannel> addChannel(String input) async {
+    final ch = await yt.resolveChannel(input);
+    if (!channels.any((c) => c.id == ch.id)) {
+      channels = [...channels, ch];
+      await _prefs.setString(_kChannels, jsonEncode(channels.map((c) => c.toJson()).toList()));
+      notifyListeners();
+      try {
+        _catalog[ch.id] = await yt.fetchChannelVideos(ch);
+        await _persistCatalog();
+      } catch (_) {}
+      notifyListeners();
+    }
+    return ch;
+  }
+
+  Future<void> removeChannel(String id) async {
+    channels = channels.where((c) => c.id != id).toList();
+    _catalog.remove(id);
+    await _prefs.setString(_kChannels, jsonEncode(channels.map((c) => c.toJson()).toList()));
+    await _persistCatalog();
+    notifyListeners();
+  }
+
+  // ---- Persistence ----
+
+  List<Map<String, dynamic>> _readList(String key) {
+    final raw = _prefs.getString(key);
+    if (raw == null) return [];
+    try {
+      return (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> _persistCatalog() => _prefs.setString(
+      _kCatalog, jsonEncode(_catalog.map((k, v) => MapEntry(k, v.map((e) => e.toJson()).toList()))));
+
+  Future<void> _persistDownloads() =>
+      _prefs.setString(_kDownloads, jsonEncode(_saved.values.map((d) => d.toJson()).toList()));
+
+  @override
+  void dispose() {
+    _connSub?.cancel();
+    yt.dispose();
+    super.dispose();
+  }
+}

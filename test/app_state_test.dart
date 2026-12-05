@@ -1,0 +1,81 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kidtube/app_state.dart';
+import 'package:kidtube/models.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+VideoItem v(String id, String ch, {bool short = false}) =>
+    VideoItem(id: id.padRight(11, '_'), title: 'Video $id', channelId: ch, channelTitle: ch, isShort: short);
+
+Future<AppState> makeState({bool offline = false}) async {
+  final channels = [
+    const ApprovedChannel(id: 'A', title: 'Alpha'),
+    const ApprovedChannel(id: 'B', title: 'Beta'),
+  ];
+  final catalog = {
+    'A': [v('a1', 'A'), v('a2', 'A'), v('as1', 'A', short: true)],
+    'B': [v('b1', 'B'), v('bs1', 'B', short: true)],
+    'X': [v('x1', 'X')], // not approved (stale cache)
+  };
+  final saved = [
+    DownloadedVideo(video: v('a1', 'A'), filePath: '/tmp/a1.mp4', bytes: 10, savedAt: DateTime(2026)),
+    DownloadedVideo(video: v('as1', 'A', short: true), filePath: '/tmp/as1.mp4', bytes: 5, savedAt: DateTime(2026)),
+    DownloadedVideo(video: v('x1', 'X'), filePath: '/tmp/x1.mp4', bytes: 7, savedAt: DateTime(2026)),
+  ];
+  SharedPreferences.setMockInitialValues({
+    'channels': jsonEncode(channels.map((c) => c.toJson()).toList()),
+    'catalog': jsonEncode(catalog.map((k, l) => MapEntry(k, l.map((e) => e.toJson()).toList()))),
+    'downloads': jsonEncode(saved.map((d) => d.toJson()).toList()),
+    'forceOffline': offline,
+  });
+  final prefs = await SharedPreferences.getInstance();
+  final s = AppState(prefs);
+  // Load stored data without touching platform plugins.
+  await s.loadForTest();
+  return s;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('online feeds only include approved channels and split shorts', () async {
+    final s = await makeState();
+    final home = s.homeFeed().map((e) => e.channelId).toSet();
+    expect(home, {'A', 'B'});
+    expect(s.homeFeed().any((e) => e.isShort), false);
+    expect(s.shortsFeed().every((e) => e.isShort), true);
+    expect(s.shortsFeed().length, 2);
+  });
+
+  test('offline feeds come only from saved videos of approved channels', () async {
+    final s = await makeState(offline: true);
+    expect(s.offline, true);
+    expect(s.homeFeed().map((e) => e.id.substring(0, 2)), ['a1']);
+    expect(s.shortsFeed().map((e) => e.id.substring(0, 3)), ['as1']);
+    expect(s.savedFor('x1'.padRight(11, '_')), isNull);
+  });
+
+  test('local search respects approved list', () async {
+    final s = await makeState();
+    expect(s.searchLocal('video').map((e) => e.channelId).toSet(), {'A', 'B'});
+    expect(s.searchLocal('x1'), isEmpty);
+  });
+
+  test('removing a channel hides its videos', () async {
+    final s = await makeState();
+    await s.removeChannel('A');
+    expect(s.homeFeed().every((e) => e.channelId == 'B'), true);
+    expect(s.savedVideos, isEmpty);
+  });
+
+  test('PIN is stored hashed and checked', () async {
+    final s = await makeState();
+    expect(s.hasPin, false);
+    await s.setPin('1234');
+    expect(s.checkPin('1234'), true);
+    expect(s.checkPin('0000'), false);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('pinHash'), isNot(contains('1234')));
+  });
+}
