@@ -165,6 +165,31 @@ class _ParentScreenState extends State<ParentScreen> {
     }
   }
 
+  Future<void> _editListUrl(AppState state) async {
+    final ctl = TextEditingController(text: state.channelListUrl);
+    final url = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Channel list file'),
+        content: TextField(
+          controller: ctl,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            hintText: 'https://github.com/you/repo/blob/main/channel_list.md',
+            helperText: 'A GitHub file link or any web link to a text file. Leave empty to turn off.',
+            helperMaxLines: 2,
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, ctl.text), child: const Text('Save')),
+        ],
+      ),
+    );
+    ctl.dispose();
+    if (url != null) await state.setChannelListUrl(url);
+  }
+
   Widget _resultGroup(String title, List<String> items, Color color) => Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -250,6 +275,26 @@ class _ParentScreenState extends State<ParentScreen> {
               },
             ),
           ),
+        const Divider(height: 32),
+        const _Section('Channel list file'),
+        ListTile(
+          leading: const Icon(Icons.sync_rounded),
+          title: Text(state.channelListUrl.isEmpty ? 'Not set' : state.channelListUrl,
+              maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+          subtitle: Text(
+            'Channels added to this file are approved automatically. Checked when the app opens and every 30 minutes.'
+            '${state.channelListStatus != null ? '\n${state.channelListStatus}' : ''}',
+          ),
+          isThreeLine: true,
+          onTap: () => _editListUrl(state),
+          trailing: state.syncingList
+              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+              : IconButton(
+                  tooltip: 'Check now',
+                  icon: const Icon(Icons.refresh_rounded),
+                  onPressed: state.syncChannelList,
+                ),
+        ),
         const Divider(height: 32),
         const _Section('Offline'),
         SwitchListTile(

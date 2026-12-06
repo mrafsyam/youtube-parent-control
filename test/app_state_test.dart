@@ -87,4 +87,23 @@ void main() {
       ['@one', 'youtube.com/@two', '@ffff', 'https://www.youtube.com/channel/UCPlwvN0w4qFSP1FllALB92w'],
     );
   });
+
+  test('channel list file: GitHub links become raw links', () {
+    expect(
+      AppState.toRawUrl('https://github.com/mrafsyam/youtube-clone-raef/blob/claude/youtube-like-personal-videos-n53956/channel_list.md'),
+      'https://raw.githubusercontent.com/mrafsyam/youtube-clone-raef/claude/youtube-like-personal-videos-n53956/channel_list.md',
+    );
+  });
+
+  test('channel list file: markdown is parsed into entries', () {
+    const md = '# channel_list\n\n- @Numberblocks\n* [Peppa](https://www.youtube.com/@PeppaPigOfficial)\n'
+        '1. `@Blippi` favourite\n> note\nhttps://www.youtube.com/channel/UCPlwvN0w4qFSP1FllALB92w\n';
+    expect(AppState.parseChannelList(md), [
+      '@Numberblocks',
+      'https://www.youtube.com/@PeppaPigOfficial',
+      '@Blippi',
+      'https://www.youtube.com/channel/UCPlwvN0w4qFSP1FllALB92w',
+    ]);
+    expect(AppState.parseChannelList('# channel_list\n'), isEmpty);
+  });
 }

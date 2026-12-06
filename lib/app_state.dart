@@ -29,6 +29,13 @@ class AppState extends ChangeNotifier {
   static const _kPin = 'pinHash';
   static const _kDownloadsOn = 'downloadsEnabled';
   static const _kForceOffline = 'forceOffline';
+  static const _kListUrl = 'channelListUrl';
+  static const _kListDone = 'channelListDone';
+  static const _kListStatus = 'channelListStatus';
+
+  /// Raf's channel list file. Channels added to it are approved automatically.
+  static const defaultChannelListUrl =
+      'https://github.com/mrafsyam/youtube-clone-raef/blob/claude/youtube-like-personal-videos-n53956/channel_list.md';
 
   List<ApprovedChannel> channels = [];
   Map<String, List<VideoItem>> _catalog = {}; // channelId -> videos
@@ -91,6 +98,8 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       online = await _reachable();
     }
+    unawaited(syncChannelList());
+    _listTimer = Timer.periodic(const Duration(minutes: 30), (_) => syncChannelList());
     _recheck = Timer.periodic(const Duration(seconds: 20), (_) async {
       if (!online) await _setOnline(const [ConnectivityResult.none]);
     });
@@ -100,6 +109,7 @@ class AppState extends ChangeNotifier {
   }
 
   Timer? _recheck;
+  Timer? _listTimer;
 
   /// Why the last connection check failed (shown to help fix problems).
   String? netProblem;
@@ -344,6 +354,94 @@ class AppState extends ChangeNotifier {
     return ch;
   }
 
+  // ---- Channel list file (checked at start and every 30 minutes) ----
+
+  String get channelListUrl => _prefs.getString(_kListUrl) ?? defaultChannelListUrl;
+  String? get channelListStatus => _prefs.getString(_kListStatus);
+  bool _syncingList = false;
+  bool get syncingList => _syncingList;
+  DateTime? _lastListSync;
+
+  /// When the app comes back to the screen, check the list if it's been a while.
+  void onAppResumed() {
+    final last = _lastListSync;
+    if (last == null || DateTime.now().difference(last) > const Duration(minutes: 30)) {
+      unawaited(syncChannelList());
+    }
+  }
+
+  Future<void> setChannelListUrl(String url) async {
+    await _prefs.setString(_kListUrl, url.trim());
+    await _prefs.remove(_kListDone);
+    notifyListeners();
+    await syncChannelList();
+  }
+
+  /// A github.com "blob" link becomes the raw file link the app can read.
+  static String toRawUrl(String url) {
+    final m = RegExp(r'^https?://github\.com/([^/]+)/([^/]+)/blob/(.+)$').firstMatch(url.trim());
+    return m == null ? url.trim() : 'https://raw.githubusercontent.com/${m[1]}/${m[2]}/${m[3]}';
+  }
+
+  /// Reads channel entries from a Markdown/text list: skips headings, takes
+  /// bullets, plain lines, and links ([name](url) or bare URLs).
+  static List<String> parseChannelList(String text) {
+    final buf = StringBuffer();
+    for (var line in text.split('\n')) {
+      line = line.trim();
+      if (line.isEmpty || line.startsWith('#') || line.startsWith('<!--') || line.startsWith('>')) continue;
+      line = line.replaceFirst(RegExp(r'^([-*+]|\d+[.)])\s+'), '');
+      line = line.replaceAllMapped(RegExp(r'\[[^\]]*\]\(([^)]+)\)'), (m) => m[1]!);
+      line = line.replaceAll('`', '');
+      // Keep only the first word-like token (drops trailing notes).
+      final first = line.split(RegExp(r'\s+')).first;
+      if (first.isNotEmpty) buf.writeln(first);
+    }
+    return splitChannelInput(buf.toString());
+  }
+
+  /// Adds channels that are new in the list file. Entries already handled
+  /// are remembered, so a channel the parent removes here isn't re-added
+  /// unless its line changes.
+  Future<void> syncChannelList() async {
+    final url = channelListUrl;
+    if (url.isEmpty || _syncingList || forceOffline) return;
+    _syncingList = true;
+    _lastListSync = DateTime.now();
+    try {
+      final res = await yt.fetchText(toRawUrl(url));
+      final when = _hhmm(DateTime.now());
+      if (res.$1 != 200) {
+        await _prefs.setString(_kListStatus, res.$1 == 404
+            ? "Checked $when: can't read the file (not found, or the GitHub repo is private)"
+            : "Checked $when: can't read the file (error ${res.$1})");
+        return;
+      }
+      final done = (_prefs.getStringList(_kListDone) ?? []).toSet();
+      final entries = parseChannelList(res.$2);
+      final fresh = entries.where((e) => !done.contains(e.toLowerCase())).toList();
+      var msg = 'Checked $when: ${entries.length} in the file';
+      if (fresh.isNotEmpty) {
+        final r = await addChannels(fresh);
+        done.addAll(r.foundInputs.map((e) => e.toLowerCase()));
+        await _prefs.setStringList(_kListDone, done.toList());
+        if (r.added.isNotEmpty) msg += ', added ${r.added.join(', ')}';
+        if (r.failed.isNotEmpty) msg += ", couldn't find ${r.failed.join(', ')}";
+      } else {
+        msg += ', nothing new';
+      }
+      await _prefs.setString(_kListStatus, msg);
+    } catch (e) {
+      await _prefs.setString(_kListStatus, "Checked ${_hhmm(DateTime.now())}: no connection");
+    } finally {
+      _syncingList = false;
+      notifyListeners();
+    }
+  }
+
+  static String _hhmm(DateTime t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
   /// Splits pasted text into channel entries: one per line, comma or space.
   /// "name@handle" style entries are read as "@handle".
   static List<String> splitChannelInput(String text) {
@@ -375,9 +473,11 @@ class AppState extends ChangeNotifier {
           final already = channels.any((c) => c.id == ch.id) || resolved.any((c) => c.id == ch.id);
           if (already) {
             result.alreadyThere.add(ch.title);
+            result.foundInputs.add(input);
           } else {
             resolved.add(ch);
             result.added.add(ch.title);
+            result.foundInputs.add(input);
           }
         } catch (_) {
           result.failed.add(input);
@@ -434,6 +534,7 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _connSub?.cancel();
     _recheck?.cancel();
+    _listTimer?.cancel();
     yt.dispose();
     super.dispose();
   }
@@ -443,4 +544,5 @@ class BatchAddResult {
   final List<String> added = [];
   final List<String> alreadyThere = [];
   final List<String> failed = [];
+  final List<String> foundInputs = []; // entries that matched a channel
 }

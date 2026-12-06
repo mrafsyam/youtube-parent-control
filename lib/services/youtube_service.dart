@@ -154,6 +154,16 @@ class YoutubeService {
 
   Stream<List<int>> openStream(StreamInfo info) => _yt.videos.streams.get(info);
 
+  /// Status code and body of a plain text file (e.g. the channel list).
+  Future<(int, String)> fetchText(String url) async {
+    final sep = url.contains('?') ? '&' : '?';
+    // Cache-buster so a just-edited file isn't served stale.
+    final res = await _http
+        .get(Uri.parse('$url${sep}t=${DateTime.now().millisecondsSinceEpoch ~/ 60000}'))
+        .timeout(const Duration(seconds: 15));
+    return (res.statusCode, utf8.decode(res.bodyBytes, allowMalformed: true));
+  }
+
   Future<List<int>> fetchBytes(String url) async =>
       (await _http.get(Uri.parse(url))).bodyBytes;
 
