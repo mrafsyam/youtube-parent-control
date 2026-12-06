@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,7 +10,10 @@ import 'screens/saved_screen.dart';
 import 'screens/search_screen.dart';
 import 'widgets/common.dart';
 
-const appName = 'Raef TV';
+// The phone app shows "YouTube" in its header (Raf's choice for a private
+// family app). The public web version keeps its own name so it isn't
+// mistaken for the real YouTube site.
+const appName = kIsWeb ? 'Raef TV' : 'YouTube';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -64,7 +68,7 @@ class _ShellState extends State<Shell> {
               title: const Row(children: [
                 AppLogo(size: 26),
                 SizedBox(width: 8),
-                Text(appName, style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: -0.5)),
+                Text(appName, style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: -1.0, fontSize: 21)),
               ]),
               actions: [
                 if (offline)
