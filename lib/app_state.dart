@@ -101,11 +101,29 @@ class AppState extends ChangeNotifier {
 
   Timer? _recheck;
 
-  Future<bool> _reachable() async => kIsWeb ? true : yt.canReachYoutube();
+  /// Why the last connection check failed (shown to help fix problems).
+  String? netProblem;
+
+  Future<bool> _reachable() async {
+    if (kIsWeb) return true;
+    netProblem = await yt.youtubeProblem();
+    return netProblem == null;
+  }
+
+  /// "Try again" button on the offline banner.
+  Future<void> recheckConnection() async {
+    final ok = await _reachable();
+    if (ok != online) {
+      online = ok;
+      if (ok) unawaited(refresh());
+    }
+    notifyListeners();
+  }
 
   Future<void> _setOnline(List<ConnectivityResult> r) async {
     final hinted = r.any((e) => e != ConnectivityResult.none);
     final now = hinted || await _reachable();
+    if (hinted) netProblem = null;
     if (now != online) {
       online = now;
       notifyListeners();

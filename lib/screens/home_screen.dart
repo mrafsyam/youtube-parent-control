@@ -58,12 +58,23 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-        if (state.offline)
+        if (state.forceOffline)
           const SliverToBoxAdapter(
             child: _Banner(
-              icon: Icons.wifi_off_rounded,
-              text: 'No internet. Showing videos saved on this phone.',
+              icon: Icons.airplanemode_active_rounded,
+              text: 'Offline mode is on, so only saved videos show. '
+                  'A grown-up can turn it off in Parent settings (lock icon).',
               color: Color(0xFFFFF3CD),
+            ),
+          )
+        else if (state.offline)
+          SliverToBoxAdapter(
+            child: _Banner(
+              icon: Icons.wifi_off_rounded,
+              text: "Can't reach YouTube. Showing videos saved on this phone."
+                  "${state.netProblem != null ? ' (${state.netProblem})' : ''}",
+              color: const Color(0xFFFFF3CD),
+              action: TextButton(onPressed: state.recheckConnection, child: const Text('Try again')),
             ),
           ),
         if (state.lastError != null && !state.offline)
@@ -127,7 +138,8 @@ class _Banner extends StatelessWidget {
   final IconData icon;
   final String text;
   final Color color;
-  const _Banner({required this.icon, required this.text, required this.color});
+  final Widget? action;
+  const _Banner({required this.icon, required this.text, required this.color, this.action});
 
   @override
   Widget build(BuildContext context) => Container(
@@ -138,6 +150,7 @@ class _Banner extends StatelessWidget {
           Icon(icon, size: 20),
           const SizedBox(width: 10),
           Expanded(child: Text(text)),
+          ?action,
         ]),
       );
 }

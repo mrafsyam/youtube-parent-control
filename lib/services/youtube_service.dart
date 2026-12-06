@@ -119,15 +119,17 @@ class YoutubeService {
     }
   }
 
-  /// True when YouTube answers, whatever the phone says about its network.
-  Future<bool> canReachYoutube() async {
+  /// Null when YouTube answers (whatever the phone says about its network),
+  /// otherwise a short reason.
+  Future<String?> youtubeProblem() async {
     try {
       final res = await _http
           .get(Uri.parse('https://www.youtube.com/generate_204'), headers: _headers)
-          .timeout(const Duration(seconds: 6));
-      return res.statusCode < 500;
-    } catch (_) {
-      return false;
+          .timeout(const Duration(seconds: 8));
+      return res.statusCode < 500 ? null : 'YouTube answered ${res.statusCode}';
+    } catch (e) {
+      final msg = e.toString();
+      return msg.length > 120 ? msg.substring(0, 120) : msg;
     }
   }
 
