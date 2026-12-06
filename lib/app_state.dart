@@ -344,6 +344,66 @@ class AppState extends ChangeNotifier {
     return ch;
   }
 
+  /// Splits pasted text into channel entries: one per line, comma or space.
+  /// "name@handle" style entries are read as "@handle".
+  static List<String> splitChannelInput(String text) {
+    final seen = <String>{};
+    final out = <String>[];
+    for (var t in text.split(RegExp(r'[\s,;]+'))) {
+      t = t.trim();
+      if (t.isEmpty) continue;
+      final at = t.indexOf('@');
+      if (at > 0 && !t.contains('/')) t = t.substring(at);
+      if (seen.add(t.toLowerCase())) out.add(t);
+    }
+    return out;
+  }
+
+  /// Adds many channels at once (a few lookups at a time). Returns what
+  /// happened to each entry so the parent can see what failed.
+  Future<BatchAddResult> addChannels(List<String> inputs, {void Function(int done, int total)? onProgress}) async {
+    final result = BatchAddResult();
+    var done = 0;
+    var next = 0;
+    final resolved = <ApprovedChannel>[];
+
+    Future<void> worker() async {
+      while (next < inputs.length) {
+        final input = inputs[next++];
+        try {
+          final ch = await yt.resolveChannel(input);
+          final already = channels.any((c) => c.id == ch.id) || resolved.any((c) => c.id == ch.id);
+          if (already) {
+            result.alreadyThere.add(ch.title);
+          } else {
+            resolved.add(ch);
+            result.added.add(ch.title);
+          }
+        } catch (_) {
+          result.failed.add(input);
+        }
+        onProgress?.call(++done, inputs.length);
+      }
+    }
+
+    await Future.wait(List.generate(min(4, inputs.length), (_) => worker()));
+
+    if (resolved.isNotEmpty) {
+      if (!online) online = true; // lookups worked, so we're online
+      channels = [...channels, ...resolved];
+      await _prefs.setString(_kChannels, jsonEncode(channels.map((c) => c.toJson()).toList()));
+      notifyListeners();
+      await Future.wait(resolved.map((ch) async {
+        try {
+          _catalog[ch.id] = await yt.fetchChannelVideos(ch);
+        } catch (_) {}
+      }));
+      await _persistCatalog();
+      notifyListeners();
+    }
+    return result;
+  }
+
   Future<void> removeChannel(String id) async {
     channels = channels.where((c) => c.id != id).toList();
     _catalog.remove(id);
@@ -377,4 +437,10 @@ class AppState extends ChangeNotifier {
     yt.dispose();
     super.dispose();
   }
+}
+
+class BatchAddResult {
+  final List<String> added = [];
+  final List<String> alreadyThere = [];
+  final List<String> failed = [];
 }

@@ -112,23 +112,66 @@ class _ParentScreenState extends State<ParentScreen> {
   final _input = TextEditingController();
   bool _adding = false;
 
+  String? _progress;
+
   Future<void> _add() async {
-    final text = _input.text.trim();
-    if (text.isEmpty) return;
-    setState(() => _adding = true);
-    final messenger = ScaffoldMessenger.of(context);
+    final entries = AppState.splitChannelInput(_input.text);
+    if (entries.isEmpty) return;
+    setState(() {
+      _adding = true;
+      _progress = entries.length > 1 ? 'Looking up 0 of ${entries.length}…' : null;
+    });
+    final state = context.read<AppState>();
     try {
-      final ch = await context.read<AppState>().addChannel(text);
-      _input.clear();
-      messenger.showSnackBar(SnackBar(content: Text('Added ${ch.title}')));
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(
-        content: Text("Couldn't find that channel. Paste a link like youtube.com/@name"),
-      ));
+      final r = await state.addChannels(entries, onProgress: (done, total) {
+        if (mounted && total > 1) setState(() => _progress = 'Looking up $done of $total…');
+      });
+      // Keep only the entries that failed in the box, so they can be fixed.
+      _input.text = r.failed.join('\n');
+      if (!mounted) return;
+      if (entries.length == 1 && r.failed.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(r.added.isNotEmpty ? 'Added ${r.added.first}' : '${r.alreadyThere.first} is already on the list'),
+        ));
+      } else {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => AlertDialog(
+            title: Text('Added ${r.added.length} of ${entries.length}'),
+            content: SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                if (r.added.isNotEmpty) _resultGroup('Added', r.added, Colors.green.shade700),
+                if (r.alreadyThere.isNotEmpty) _resultGroup('Already on the list', r.alreadyThere, Colors.grey.shade700),
+                if (r.failed.isNotEmpty) ...[
+                  _resultGroup("Couldn't find", r.failed, Colors.red.shade700),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text('These are left in the box. Use a link like youtube.com/@name.'),
+                  ),
+                ],
+              ]),
+            ),
+            actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+          ),
+        );
+      }
     } finally {
-      if (mounted) setState(() => _adding = false);
+      if (mounted) {
+        setState(() {
+          _adding = false;
+          _progress = null;
+        });
+      }
     }
   }
+
+  Widget _resultGroup(String title, List<String> items, Color color) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: TextStyle(fontWeight: FontWeight.bold, color: color)),
+          for (final t in items) Text('• $t'),
+        ]),
+      );
 
   @override
   void dispose() {
@@ -147,29 +190,37 @@ class _ParentScreenState extends State<ParentScreen> {
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 16),
           child: Text('Home and Search only show videos from these channels (never Shorts). '
-              'Paste a channel link, an @handle, or a link to any video from the channel.'),
+              'Paste channel links, @handles, or links to any video from each channel.'),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Row(children: [
-            Expanded(
-              child: TextField(
-                controller: _input,
-                decoration: const InputDecoration(
-                  hintText: 'youtube.com/@channel',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                onSubmitted: (_) => _add(),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            TextField(
+              controller: _input,
+              enabled: !_adding,
+              minLines: 3,
+              maxLines: 8,
+              keyboardType: TextInputType.multiline,
+              decoration: const InputDecoration(
+                hintText: '@channelOne\n@channelTwo\nyoutube.com/@channelThree',
+                helperText: 'Add one channel or many: put each on its own line.',
+                border: OutlineInputBorder(),
               ),
             ),
-            const SizedBox(width: 8),
-            FilledButton(
-              onPressed: _adding ? null : _add,
-              child: _adding
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Add'),
-            ),
+            const SizedBox(height: 8),
+            Row(children: [
+              if (_progress != null)
+                Expanded(child: Text(_progress!, style: TextStyle(color: Colors.grey.shade700)))
+              else
+                const Spacer(),
+              FilledButton.icon(
+                onPressed: _adding ? null : _add,
+                icon: _adding
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.playlist_add_rounded),
+                label: const Text('Add channels'),
+              ),
+            ]),
           ]),
         ),
         if (state.channels.isEmpty)

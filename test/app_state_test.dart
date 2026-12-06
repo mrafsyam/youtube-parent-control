@@ -80,4 +80,11 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('pinHash'), isNot(contains('1234')));
   });
+
+  test('batch channel input is split and cleaned', () {
+    expect(
+      AppState.splitChannelInput('@one\n  youtube.com/@two , sssd@ffff\n\n@ONE\nhttps://www.youtube.com/channel/UCPlwvN0w4qFSP1FllALB92w'),
+      ['@one', 'youtube.com/@two', '@ffff', 'https://www.youtube.com/channel/UCPlwvN0w4qFSP1FllALB92w'],
+    );
+  });
 }
