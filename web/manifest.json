@@ -1,6 +1,6 @@
 {
-    "name": "Raef TV",
-    "short_name": "Raef TV",
+    "name": "YouTube",
+    "short_name": "YouTube",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#FFFFFF",

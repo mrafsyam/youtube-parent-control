@@ -10,10 +10,8 @@ import 'screens/saved_screen.dart';
 import 'screens/search_screen.dart';
 import 'widgets/common.dart';
 
-// The phone app shows "YouTube" in its header (Raf's choice for a private
-// family app). The public web version keeps its own name so it isn't
-// mistaken for the real YouTube site.
-const appName = kIsWeb ? 'Raef TV' : 'YouTube';
+// Header and window title read "YouTube" on phone and web (Raf's choice).
+const appName = 'YouTube';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
