@@ -38,7 +38,7 @@ class AppState extends ChangeNotifier {
 
   /// Raf's channel list file. Channels added to it are approved automatically.
   static const defaultChannelListUrl =
-      'https://github.com/mrafsyam/youtube-clone-raef/blob/claude/youtube-like-personal-videos-n53956/channel_list.md';
+      'https://github.com/mrafsyam/youtube-parent-control/blob/main/channel_list.md';
 
   List<ApprovedChannel> channels = [];
   Map<String, List<VideoItem>> _catalog = {}; // channelId -> videos
@@ -435,7 +435,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  String get channelListUrl => _prefs.getString(_kListUrl) ?? defaultChannelListUrl;
+  String get channelListUrl {
+    final saved = _prefs.getString(_kListUrl);
+    // The list moved from the old youtube-clone-raef repo; follow it.
+    if (saved == null || saved.contains('github.com/mrafsyam/youtube-clone-raef/')) return defaultChannelListUrl;
+    return saved;
+  }
   String? get channelListStatus => _prefs.getString(_kListStatus);
   bool _syncingList = false;
   bool get syncingList => _syncingList;
