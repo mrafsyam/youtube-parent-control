@@ -1,3 +1,17 @@
 # channel_list
 - https://www.youtube.com/channel/UCQrOYDQR_n5WrB9alIwdQWQ ToddlerGenius_Malaysia
 - https://www.youtube.com/channel/UCwraGdemfBY-XDx1Z1q1o5g Deen Kids TV - English
+- https://www.youtube.com/channel/UCiZL26ScfRZDdEAkkPJgJbA Omar & Hana - Lagu Kanak-Kanak Islam
+- https://www.youtube.com/channel/UC178EmfQAV3OT-UpuO6WUMg Omar & Hana - Islamic Cartoons for Kids
+- https://www.youtube.com/channel/UCtlcIZVBdFPSAtCoNZsTusg Learn with Zakaria
+- https://www.youtube.com/channel/UCIDYe6rgdROl77DDevNIcPA MiniMuslims
+- https://www.youtube.com/channel/UC5vfWTTPnKdFp-8s0KbqJhw One4kids (Zaky & Friends)
+- https://www.youtube.com/channel/UCNtogbK95HYGH1HmMsRwghQ Noah & Aisyah - Akhlak Kids Series
+- https://www.youtube.com/channel/UCvWyP-vFhlS1-XENpD6w68A Stories of the Prophets - Quran Stories
+- https://www.youtube.com/channel/UC2lHcBWq5fbN83-YFK9O5JQ Inteam Kids
+- https://www.youtube.com/channel/UCRci0NV3h_QO0KbqsTkYmzw HaDa Kiddy
+- https://www.youtube.com/channel/UCxoDMG0tvaYO5Xobvtqw5nw Smile and Learn - English
+- https://www.youtube.com/channel/UCebMFnw6WxozGmqGekJHOJg Free School
+- https://www.youtube.com/channel/UC1nqMqjwWkcN80yfHM6Hcow Aishwa Nahla Official
+- https://www.youtube.com/channel/UCR1c65UsjpaVgcLKa7eM1tg Les' Copaque (Upin & Ipin, incl. Doa Harian series)
+- https://www.youtube.com/channel/UCRqEeq38NpjGZBz0Ymq2M6Q Ana Muslim TV
