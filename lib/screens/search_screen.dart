@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../models.dart';
 import '../widgets/common.dart';
-import 'shorts_screen.dart';
 import 'watch_screen.dart';
 
 /// Search that only ever returns videos from approved channels.
@@ -43,19 +42,7 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  void _open(VideoItem v) {
-    if (v.isShort) {
-      Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => Scaffold(
-          backgroundColor: Colors.black,
-          appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
-          body: ShortsScreen(startWith: [v, ...?_results?.where((x) => x.isShort && x.id != v.id)]),
-        ),
-      ));
-    } else {
-      openVideo(context, v);
-    }
-  }
+  void _open(VideoItem v) => openVideo(context, v);
 
   @override
   Widget build(BuildContext context) {

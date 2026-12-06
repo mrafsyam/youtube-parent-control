@@ -44,7 +44,6 @@ dependencies:
   provider: ^6.1.5+1
   http: ^1.6.0
   youtube_player_iframe: ^5.2.2
-  pointer_interceptor: ^0.10.1+2
 
 dev_dependencies:
   flutter_test:

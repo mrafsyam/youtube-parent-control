@@ -126,21 +126,22 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // Shorts are never shown, including any left in an older cache.
   List<VideoItem> get _allOnline => [
-        for (final c in channels) ...?_catalog[c.id],
+        for (final c in channels) ...?_catalog[c.id]?.where((v) => !v.isShort),
       ];
 
   /// Saved videos from channels that are still approved.
   List<DownloadedVideo> get savedVideos {
     final ids = approvedIds;
-    final list = _saved.values.where((d) => ids.contains(d.video.channelId)).toList()
+    final list = _saved.values.where((d) => ids.contains(d.video.channelId) && !d.video.isShort).toList()
       ..sort((a, b) => b.savedAt.compareTo(a.savedAt));
     return list;
   }
 
   DownloadedVideo? savedFor(String videoId) {
     final d = _saved[videoId];
-    if (d == null || !approvedIds.contains(d.video.channelId)) return null;
+    if (d == null || d.video.isShort || !approvedIds.contains(d.video.channelId)) return null;
     return d;
   }
 
@@ -151,18 +152,11 @@ class AppState extends ChangeNotifier {
     if (offline) {
       return savedVideos
           .map((d) => d.video)
-          .where((v) => !v.isShort && (channelId == null || v.channelId == channelId))
+          .where((v) => channelId == null || v.channelId == channelId)
           .toList();
     }
-    final pool = _allOnline.where((v) => !v.isShort && (channelId == null || v.channelId == channelId));
+    final pool = _allOnline.where((v) => channelId == null || v.channelId == channelId);
     return _rank(pool.toList(), seed);
-  }
-
-  List<VideoItem> shortsFeed({int seed = 0}) {
-    if (offline) {
-      return savedVideos.map((d) => d.video).where((v) => v.isShort).toList();
-    }
-    return _rank(_allOnline.where((v) => v.isShort).toList(), seed);
   }
 
   /// "Up next" for the watch page: same channel first, then the rest.
@@ -218,7 +212,7 @@ class AppState extends ChangeNotifier {
     try {
       final remote = await yt.search(q, approvedIds);
       final seen = local.map((v) => v.id).toSet();
-      return [...local, ...remote.where((v) => seen.add(v.id))];
+      return [...local, ...remote.where((v) => !v.isShort && seen.add(v.id))];
     } catch (_) {
       return local;
     }
@@ -237,7 +231,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> startDownload(VideoItem v) async {
     if (!canDownload || offline) return;
-    if (!approvedIds.contains(v.channelId)) return;
+    if (v.isShort || !approvedIds.contains(v.channelId)) return;
     if (_saved.containsKey(v.id) || downloading.containsKey(v.id)) return;
     downloading[v.id] = 0;
     notifyListeners();

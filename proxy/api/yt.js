@@ -70,6 +70,19 @@ module.exports = async function handler(req, res) {
   }
   if (req.headers['content-type']) headers['content-type'] = req.headers['content-type'];
 
+  // ?redirect=manual answers with just the upstream status code as text
+  // (used to tell Shorts, which answer 200, from videos, which redirect).
+  if (req.query.redirect === 'manual') {
+    try {
+      const r = await fetch(target, { method: 'HEAD', headers, redirect: 'manual' });
+      res.setHeader('content-type', 'text/plain');
+      res.setHeader('cache-control', 'public, max-age=86400');
+      return res.status(200).send(String(r.status));
+    } catch {
+      return res.status(502).send('Upstream error');
+    }
+  }
+
   const init = { method: req.method, headers, redirect: 'follow' };
   if (req.method === 'POST') init.body = await readBody(req);
 

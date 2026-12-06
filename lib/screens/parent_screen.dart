@@ -146,7 +146,7 @@ class _ParentScreenState extends State<ParentScreen> {
         const _Section('Approved channels'),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 16),
-          child: Text('Home, Shorts and Search only show videos from these channels. '
+          child: Text('Home and Search only show videos from these channels (never Shorts). '
               'Paste a channel link, an @handle, or a link to any video from the channel.'),
         ),
         Padding(

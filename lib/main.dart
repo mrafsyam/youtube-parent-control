@@ -7,7 +7,6 @@ import 'screens/home_screen.dart';
 import 'screens/parent_screen.dart';
 import 'screens/saved_screen.dart';
 import 'screens/search_screen.dart';
-import 'screens/shorts_screen.dart';
 import 'widgets/common.dart';
 
 const appName = 'Raef TV';
@@ -57,13 +56,10 @@ class _ShellState extends State<Shell> {
   @override
   Widget build(BuildContext context) {
     final offline = context.select<AppState, bool>((s) => s.offline);
-    final isShorts = _tab == 1;
 
     return Scaffold(
-      backgroundColor: isShorts ? Colors.black : Colors.white,
-      appBar: isShorts
-          ? null
-          : AppBar(
+      backgroundColor: Colors.white,
+      appBar: AppBar(
               titleSpacing: 12,
               title: const Row(children: [
                 AppLogo(size: 26),
@@ -90,38 +86,36 @@ class _ShellState extends State<Shell> {
               ],
             ),
       body: SafeArea(
-        top: isShorts,
+        top: false,
         child: switch (_tab) {
           0 => const HomeScreen(),
-          1 => const ShortsScreen(),
           _ => const SavedScreen(),
         },
       ),
       bottomNavigationBar: NavigationBarTheme(
         data: NavigationBarThemeData(
           labelTextStyle: WidgetStatePropertyAll(
-            TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: isShorts ? Colors.white70 : Colors.black87),
+            TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.black87),
           ),
         ),
         child: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
-        backgroundColor: isShorts ? Colors.black : Colors.white,
+        backgroundColor: Colors.white,
         indicatorColor: kBrandRed.withValues(alpha: 0.15),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         destinations: [
-          _dest(Icons.home_outlined, Icons.home_rounded, 'Home', isShorts),
-          _dest(Icons.bolt_outlined, Icons.bolt_rounded, 'Shorts', isShorts),
-          _dest(Icons.download_for_offline_outlined, Icons.download_for_offline_rounded, 'Saved', isShorts),
+          _dest(Icons.home_outlined, Icons.home_rounded, 'Home'),
+          _dest(Icons.download_for_offline_outlined, Icons.download_for_offline_rounded, 'Saved'),
         ],
         ),
       ),
     );
   }
 
-  NavigationDestination _dest(IconData icon, IconData selected, String label, bool dark) =>
+  NavigationDestination _dest(IconData icon, IconData selected, String label) =>
       NavigationDestination(
-        icon: Icon(icon, color: dark ? Colors.white70 : null),
+        icon: Icon(icon),
         selectedIcon: Icon(selected, color: kBrandRed),
         label: label,
       );

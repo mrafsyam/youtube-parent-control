@@ -14,7 +14,7 @@ void main() {
     expect(YoutubeService.parseDuration(null), 0);
   });
 
-  test('extractInitialData + parses lockup, shorts and legacy renderers', () {
+  test('extractInitialData + parses lockup and legacy renderers, skips Shorts', () {
     final data = {
       'contents': [
         {
@@ -82,16 +82,15 @@ void main() {
     };
     final html = '<script>var ytInitialData = ${jsonEncode(data)};</script>';
     final parsed = YoutubeService.extractInitialData(html)!;
-    final vids = YoutubeService.parseChannelTab(parsed, ch, isShorts: false);
+    final vids = YoutubeService.parseChannelTab(parsed, ch);
 
-    expect(vids.map((v) => v.id), ['grg2RYdqsN0', 'Jti_Px5Kxk4', 'abcdefghijk']);
+    expect(vids.map((v) => v.id), ['grg2RYdqsN0', 'abcdefghijk']); // Shorts dropped
     expect(vids[0].title, 'Holiday Special');
     expect(vids[0].durationSec, 4829);
     expect(vids[0].meta, '44K · 6h ago');
     expect(vids[0].isShort, false);
-    expect(vids[1].isShort, true);
-    expect(vids[1].title, 'Count the baubles');
-    expect(vids[2].durationSec, 190);
+    expect(vids.any((v) => v.isShort), false);
+    expect(vids[1].durationSec, 190);
     expect(vids.every((v) => v.channelId == ch.id), true);
   });
 

@@ -39,20 +39,21 @@ Future<AppState> makeState({bool offline = false}) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('online feeds only include approved channels and split shorts', () async {
+  test('feeds only include approved channels and never Shorts', () async {
     final s = await makeState();
-    final home = s.homeFeed().map((e) => e.channelId).toSet();
-    expect(home, {'A', 'B'});
-    expect(s.homeFeed().any((e) => e.isShort), false);
-    expect(s.shortsFeed().every((e) => e.isShort), true);
-    expect(s.shortsFeed().length, 2);
+    final home = s.homeFeed();
+    expect(home.map((e) => e.channelId).toSet(), {'A', 'B'});
+    expect(home.any((e) => e.isShort), false);
+    expect(home.length, 3);
+    expect(s.upNext(home.first).any((e) => e.isShort), false);
   });
 
-  test('offline feeds come only from saved videos of approved channels', () async {
+  test('offline feed comes only from saved regular videos of approved channels', () async {
     final s = await makeState(offline: true);
     expect(s.offline, true);
     expect(s.homeFeed().map((e) => e.id.substring(0, 2)), ['a1']);
-    expect(s.shortsFeed().map((e) => e.id.substring(0, 3)), ['as1']);
+    expect(s.savedVideos.any((d) => d.video.isShort), false);
+    expect(s.savedFor('as1'.padRight(11, '_')), isNull);
     expect(s.savedFor('x1'.padRight(11, '_')), isNull);
   });
 
@@ -60,6 +61,7 @@ void main() {
     final s = await makeState();
     expect(s.searchLocal('video').map((e) => e.channelId).toSet(), {'A', 'B'});
     expect(s.searchLocal('x1'), isEmpty);
+    expect(s.searchLocal('as1'), isEmpty); // Shorts never appear in search
   });
 
   test('removing a channel hides its videos', () async {

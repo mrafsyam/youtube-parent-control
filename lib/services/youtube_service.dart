@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
@@ -62,43 +63,60 @@ class YoutubeService {
     return ApprovedChannel(id: ch.id.value, title: ch.title, logoUrl: ch.logoUrl);
   }
 
-  /// Latest regular videos and Shorts for a channel.
+  /// Latest regular videos for a channel. Shorts are never listed.
   Future<List<VideoItem>> fetchChannelVideos(ApprovedChannel ch) async {
-    final results = await Future.wait([
-      _fetchTab(ch, 'videos').catchError((_) => <VideoItem>[]),
-      _fetchTab(ch, 'shorts').catchError((_) => <VideoItem>[]),
-    ]);
-    final all = [...results[0], ...results[1]];
-    if (all.isEmpty) throw Exception('No videos found for ${ch.title}');
-    return all;
-  }
-
-  Future<List<VideoItem>> _fetchTab(ApprovedChannel ch, String tab) async {
-    final uri = Uri.parse('https://www.youtube.com/channel/${ch.id}/$tab');
+    final uri = Uri.parse('https://www.youtube.com/channel/${ch.id}/videos');
     final res = await _http.get(uri, headers: _headers);
     if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
     final data = extractInitialData(res.body);
-    if (data == null) return [];
-    return parseChannelTab(data, ch, isShorts: tab == 'shorts');
+    final vids = data == null ? <VideoItem>[] : parseChannelTab(data, ch);
+    if (vids.isEmpty) throw Exception('No videos found for ${ch.title}');
+    return vids;
   }
 
-  /// Search YouTube, keeping only results from approved channels.
+  /// Search YouTube, keeping only regular videos (no Shorts) from approved
+  /// channels.
   Future<List<VideoItem>> search(String query, Set<String> approvedIds) async {
     final list = await _yt.search.search(query);
-    final out = <VideoItem>[];
+    final candidates = <VideoItem>[];
     for (final v in list) {
       if (!approvedIds.contains(v.channelId.value)) continue;
       final secs = v.duration?.inSeconds ?? 0;
-      out.add(VideoItem(
+      if (secs > 0 && secs <= 60) continue; // certainly a Short
+      if (RegExp(r'#shorts?\b', caseSensitive: false).hasMatch(v.title)) continue;
+      candidates.add(VideoItem(
         id: v.id.value,
         title: v.title,
         channelId: v.channelId.value,
         channelTitle: v.author,
         durationSec: secs,
-        isShort: secs > 0 && secs <= 60,
       ));
     }
-    return out;
+    // Shorts can be up to 3 minutes, so check those with YouTube itself.
+    final checks = await Future.wait(candidates.map((v) async =>
+        v.durationSec > 0 && v.durationSec <= 180 ? !(await isShort(v.id)) : true));
+    return [for (var i = 0; i < candidates.length; i++) if (checks[i]) candidates[i]];
+  }
+
+  /// YouTube serves `/shorts/<id>` only for Shorts and redirects other videos
+  /// to /watch. If the check fails, the video is treated as a Short (hidden).
+  Future<bool> isShort(String videoId) async {
+    final target = 'https://www.youtube.com/shorts/$videoId';
+    try {
+      if (kIsWeb) {
+        final res = await _http.get(Uri.parse(
+            '$ytProxyUrl?redirect=manual&url=${Uri.encodeQueryComponent(target)}'));
+        return res.body.trim() == '200';
+      }
+      final req = http.Request('HEAD', Uri.parse(target))
+        ..followRedirects = false
+        ..headers.addAll(_headers);
+      final res = await _http.send(req);
+      await res.stream.drain<void>();
+      return res.statusCode == 200;
+    } catch (_) {
+      return true;
+    }
   }
 
   /// Best single-file (audio+video) stream, used for both playing and saving.
@@ -145,8 +163,7 @@ class YoutubeService {
     }
   }
 
-  static List<VideoItem> parseChannelTab(Map<String, dynamic> data, ApprovedChannel ch,
-      {required bool isShorts}) {
+  static List<VideoItem> parseChannelTab(Map<String, dynamic> data, ApprovedChannel ch) {
     final out = <VideoItem>[];
     final seen = <String>{};
     void add(VideoItem v) {
@@ -169,22 +186,9 @@ class YoutubeService {
               channelId: ch.id,
               channelTitle: ch.title,
               durationSec: secs,
-              isShort: isShorts,
               meta: parts.join(' · '),
             ));
           }
-        } else if (o['shortsLockupViewModel'] is Map) {
-          final s = o['shortsLockupViewModel'] as Map;
-          final reel = _findFirst(s['onTap'], 'reelWatchEndpoint');
-          final om = s['overlayMetadata'] as Map?;
-          add(VideoItem(
-            id: reel is Map ? reel['videoId'] as String? ?? '' : '',
-            title: (om?['primaryText'] as Map?)?['content'] as String? ?? '',
-            channelId: ch.id,
-            channelTitle: ch.title,
-            isShort: true,
-            meta: (om?['secondaryText'] as Map?)?['content'] as String? ?? '',
-          ));
         } else if (o['videoRenderer'] is Map) {
           final v = o['videoRenderer'] as Map;
           final runs = (v['title'] as Map?)?['runs'] as List?;
@@ -194,7 +198,6 @@ class YoutubeService {
             channelId: ch.id,
             channelTitle: ch.title,
             durationSec: parseDuration((v['lengthText'] as Map?)?['simpleText'] as String?),
-            isShort: isShorts,
           ));
         }
         for (final v in o.values) {

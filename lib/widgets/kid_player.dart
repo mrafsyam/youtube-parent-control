@@ -17,7 +17,7 @@ import 'web_player.dart';
 class KidPlayer extends StatefulWidget {
   final VideoItem video;
   final bool looping;
-  final bool active; // false pauses (e.g. Shorts page scrolled away)
+  final bool active; // false pauses playback
   final bool showControls;
   final BoxFit fit;
   final VoidCallback? onEnded;

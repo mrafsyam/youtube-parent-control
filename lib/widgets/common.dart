@@ -65,15 +65,10 @@ class VideoThumb extends StatelessWidget {
       return Image.file(File(saved), fit: fit, errorBuilder: (_, __, ___) => placeholder);
     }
     return CachedNetworkImage(
-      imageUrl: video.isShort ? 'https://i.ytimg.com/vi/${video.id}/oar2.jpg' : video.thumbnailUrl,
+      imageUrl: video.thumbnailUrl,
       fit: fit,
       placeholder: (_, __) => placeholder,
-      errorWidget: (_, __, ___) => video.isShort
-          ? CachedNetworkImage(
-              imageUrl: video.thumbnailUrl,
-              fit: fit,
-              errorWidget: (_, __, ___) => placeholder)
-          : placeholder,
+      errorWidget: (_, __, ___) => placeholder,
     );
   }
 }
@@ -217,10 +212,7 @@ class VideoRow extends StatelessWidget {
                 aspectRatio: 16 / 9,
                 child: Stack(fit: StackFit.expand, children: [
                   VideoThumb(video: video),
-                  if (video.isShort)
-                    const Positioned(
-                        right: 4, bottom: 4, child: Icon(Icons.bolt_rounded, color: kBrandYellow, size: 22)),
-                  if (video.durationLabel.isNotEmpty && !video.isShort)
+                  if (video.durationLabel.isNotEmpty)
                     Positioned(
                       right: 4,
                       bottom: 4,

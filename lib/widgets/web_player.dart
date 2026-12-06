@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:provider/provider.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
@@ -32,7 +31,6 @@ class _WebPlayerState extends State<WebPlayer> {
   late final YoutubePlayerController _c;
   bool _recorded = false;
   bool _ended = false;
-  bool _playing = false;
 
   @override
   void initState() {
@@ -51,7 +49,6 @@ class _WebPlayerState extends State<WebPlayer> {
       ),
     );
     _c.listen((v) {
-      _playing = v.playerState == PlayerState.playing;
       if (!_recorded && v.playerState == PlayerState.playing) {
         _recorded = true;
         if (mounted) context.read<AppState>().onWatched(widget.video);
@@ -78,28 +75,8 @@ class _WebPlayerState extends State<WebPlayer> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final player = ColoredBox(
-      color: Colors.black,
-      child: Center(
-        child: YoutubePlayer(
-          controller: _c,
-          aspectRatio: widget.video.isShort ? 9 / 16 : 16 / 9,
-        ),
-      ),
-    );
-    if (widget.showControls) return player;
-    // Shorts: a see-through layer above the embedded player so swipes and
-    // the mouse wheel reach the page scroller instead of the iframe.
-    return Stack(fit: StackFit.expand, children: [
-      player,
-      PointerInterceptor(
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => _playing ? _c.pauseVideo() : _c.playVideo(),
-          child: const SizedBox.expand(),
-        ),
-      ),
-    ]);
-  }
+  Widget build(BuildContext context) => ColoredBox(
+        color: Colors.black,
+        child: Center(child: YoutubePlayer(controller: _c, aspectRatio: 16 / 9)),
+      );
 }
