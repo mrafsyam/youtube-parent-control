@@ -513,6 +513,12 @@ class AppState extends ChangeNotifier {
         msg += ', nothing new';
       }
       await _prefs.setString(_kListStatus, msg);
+      // Keep the file complete: channels approved in the app (including ones
+      // added before a GitHub key was set) are written back to it.
+      if (_useGithubApi) {
+        final notInFile = channels.where((c) => !res.$2.contains(c.id)).toList();
+        if (notInFile.isNotEmpty) await _saveToListFile(notInFile);
+      }
     } catch (e) {
       await _prefs.setString(_kListStatus, "Checked ${_hhmm(DateTime.now())}: no connection");
     } finally {
