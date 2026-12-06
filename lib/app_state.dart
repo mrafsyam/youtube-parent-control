@@ -4,11 +4,14 @@ import 'dart:math';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
 import 'services/download_service.dart';
+import 'services/github_list.dart';
 import 'services/youtube_service.dart';
 
 /// All app state. Everything the kid sees is filtered to [channels], the
@@ -76,6 +79,9 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     _loadStored();
+    try {
+      _ghKey = await _secure.read(key: _kGhKey);
+    } catch (_) {}
 
     if (!kIsWeb) {
       // Drop records whose files were removed, and leftovers from crashes.
@@ -356,6 +362,79 @@ class AppState extends ChangeNotifier {
 
   // ---- Channel list file (checked at start and every 30 minutes) ----
 
+  static const _kGhKey = 'githubKey';
+  final _secure = const FlutterSecureStorage();
+  final _gh = GithubListFile(http.Client());
+  String? _ghKey;
+
+  /// A GitHub key lets the app read a private list file and add channels to it.
+  bool get hasGithubKey => (_ghKey ?? '').isNotEmpty;
+
+  Future<void> setGithubKey(String? key) async {
+    _ghKey = (key ?? '').trim().isEmpty ? null : key!.trim();
+    try {
+      _ghKey == null ? await _secure.delete(key: _kGhKey) : await _secure.write(key: _kGhKey, value: _ghKey);
+    } catch (_) {}
+    notifyListeners();
+    await syncChannelList();
+  }
+
+  bool get _useGithubApi => hasGithubKey && GithubListFile.isGithubLink(channelListUrl);
+
+  Future<(int, String, String?)> _readListFile() async {
+    if (_useGithubApi) return _gh.read(channelListUrl, _ghKey!);
+    final r = await yt.fetchText(toRawUrl(channelListUrl));
+    return (r.$1, r.$2, null);
+  }
+
+  static String _readError(int status) => switch (status) {
+        401 || 403 => 'the GitHub key was refused (check it can read and write this repo)',
+        404 => 'not found (a private repo needs a GitHub key)',
+        _ => 'error $status',
+      };
+
+  /// Adds channels picked in the app to the list file as a commit.
+  Future<void> _saveToListFile(List<ApprovedChannel> added) async {
+    if (added.isEmpty || channelListUrl.isEmpty) return;
+    final when = _hhmm(DateTime.now());
+    if (!_useGithubApi) {
+      await _prefs.setString(_kListStatus,
+          "Saved $when in the app only: add a GitHub key to also save new channels to the file");
+      notifyListeners();
+      return;
+    }
+    try {
+      for (var attempt = 0; attempt < 2; attempt++) {
+        final (status, text, sha) = await _gh.read(channelListUrl, _ghKey!);
+        if (status != 200 || sha == null) {
+          await _prefs.setString(_kListStatus, "Couldn't save to the file at $when: ${_readError(status)}");
+          break;
+        }
+        final missing = added.where((c) => !text.contains(c.id)).toList();
+        if (missing.isEmpty) break;
+        final lines = missing.map((c) => '- https://www.youtube.com/channel/${c.id} ${c.title}');
+        final body = '${text.trimRight()}\n${lines.join('\n')}\n';
+        final names = missing.map((c) => c.title).join(', ');
+        final put = await _gh.write(channelListUrl, _ghKey!, body, sha, 'Add $names (from the kids app)');
+        if (put == 200 || put == 201) {
+          final done = (_prefs.getStringList(_kListDone) ?? []).toSet()
+            ..addAll(missing.map((c) => 'https://www.youtube.com/channel/${c.id}'.toLowerCase()));
+          await _prefs.setStringList(_kListDone, done.toList());
+          await _prefs.setString(_kListStatus, 'Saved $when: added $names to the file');
+          break;
+        }
+        if (put != 409 && put != 422) {
+          await _prefs.setString(_kListStatus, "Couldn't save to the file at $when: ${_readError(put)}");
+          break;
+        }
+        // 409/422: the file changed meanwhile; read it again and retry once.
+      }
+    } catch (_) {
+      await _prefs.setString(_kListStatus, "Couldn't save to the file at $when: no connection");
+    }
+    notifyListeners();
+  }
+
   String get channelListUrl => _prefs.getString(_kListUrl) ?? defaultChannelListUrl;
   String? get channelListStatus => _prefs.getString(_kListStatus);
   bool _syncingList = false;
@@ -409,12 +488,10 @@ class AppState extends ChangeNotifier {
     _syncingList = true;
     _lastListSync = DateTime.now();
     try {
-      final res = await yt.fetchText(toRawUrl(url));
+      final res = await _readListFile();
       final when = _hhmm(DateTime.now());
       if (res.$1 != 200) {
-        await _prefs.setString(_kListStatus, res.$1 == 404
-            ? "Checked $when: can't read the file (not found, or the GitHub repo is private)"
-            : "Checked $when: can't read the file (error ${res.$1})");
+        await _prefs.setString(_kListStatus, "Checked $when: can't read the file, ${_readError(res.$1)}");
         return;
       }
       final done = (_prefs.getStringList(_kListDone) ?? []).toSet();
@@ -422,7 +499,7 @@ class AppState extends ChangeNotifier {
       final fresh = entries.where((e) => !done.contains(e.toLowerCase())).toList();
       var msg = 'Checked $when: ${entries.length} in the file';
       if (fresh.isNotEmpty) {
-        final r = await addChannels(fresh);
+        final r = await addChannels(fresh, saveToFile: false);
         done.addAll(r.foundInputs.map((e) => e.toLowerCase()));
         await _prefs.setStringList(_kListDone, done.toList());
         if (r.added.isNotEmpty) msg += ', added ${r.added.join(', ')}';
@@ -459,7 +536,8 @@ class AppState extends ChangeNotifier {
 
   /// Adds many channels at once (a few lookups at a time). Returns what
   /// happened to each entry so the parent can see what failed.
-  Future<BatchAddResult> addChannels(List<String> inputs, {void Function(int done, int total)? onProgress}) async {
+  Future<BatchAddResult> addChannels(List<String> inputs,
+      {void Function(int done, int total)? onProgress, bool saveToFile = true}) async {
     final result = BatchAddResult();
     var done = 0;
     var next = 0;
@@ -500,6 +578,7 @@ class AppState extends ChangeNotifier {
       }));
       await _persistCatalog();
       notifyListeners();
+      if (saveToFile) unawaited(_saveToListFile(resolved));
     }
     return result;
   }

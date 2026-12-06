@@ -165,6 +165,40 @@ class _ParentScreenState extends State<ParentScreen> {
     }
   }
 
+  Future<void> _editGithubKey(AppState state) async {
+    final ctl = TextEditingController();
+    final key = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('GitHub key'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text(
+              'On GitHub: Settings → Developer settings → Fine-grained tokens → Generate new token.\n'
+              '• Repository access: only the repo with the channel list\n'
+              '• Permissions: Contents → Read and write\n'
+              'Then paste the token here. It stays on this phone.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctl,
+              obscureText: true,
+              decoration: const InputDecoration(hintText: 'github_pat_…', border: OutlineInputBorder()),
+            ),
+          ]),
+        ),
+        actions: [
+          if (state.hasGithubKey)
+            TextButton(onPressed: () => Navigator.pop(context, ''), child: const Text('Remove key')),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, ctl.text), child: const Text('Save')),
+        ],
+      ),
+    );
+    ctl.dispose();
+    if (key != null) await state.setGithubKey(key);
+  }
+
   Future<void> _editListUrl(AppState state) async {
     final ctl = TextEditingController(text: state.channelListUrl);
     final url = await showDialog<String>(
@@ -294,6 +328,15 @@ class _ParentScreenState extends State<ParentScreen> {
                   icon: const Icon(Icons.refresh_rounded),
                   onPressed: state.syncChannelList,
                 ),
+        ),
+        ListTile(
+          leading: Icon(state.hasGithubKey ? Icons.key_rounded : Icons.key_off_rounded),
+          title: Text(state.hasGithubKey ? 'GitHub key saved' : 'GitHub key not set'),
+          subtitle: const Text('Needed for a private repo, and to save channels you add here into the file.'),
+          trailing: TextButton(
+            onPressed: () => _editGithubKey(state),
+            child: Text(state.hasGithubKey ? 'Change' : 'Add'),
+          ),
         ),
         const Divider(height: 32),
         const _Section('Offline'),
