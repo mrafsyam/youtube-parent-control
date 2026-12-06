@@ -81,31 +81,43 @@ class AppState extends ChangeNotifier {
       unawaited(_downloads.cleanPartials().catchError((_) {}));
     }
 
+    // The phone's network status is only a hint: on some phones (hotspot on,
+    // roaming, dual SIM) it says "none" while mobile data works. So when it
+    // says offline, ask YouTube directly before believing it.
     try {
       final conn = Connectivity();
-      online = _isOnline(await conn.checkConnectivity());
-      _connSub = conn.onConnectivityChanged.listen((r) {
-        final now = _isOnline(r);
-        if (now != online) {
-          online = now;
-          notifyListeners();
-          if (online && _catalog.isEmpty) refresh();
-        }
-      });
+      await _setOnline(await conn.checkConnectivity());
+      _connSub = conn.onConnectivityChanged.listen(_setOnline);
     } catch (_) {
-      online = true;
+      online = await _reachable();
     }
+    _recheck = Timer.periodic(const Duration(seconds: 20), (_) async {
+      if (!online) await _setOnline(const [ConnectivityResult.none]);
+    });
 
     notifyListeners();
     if (!offline) unawaited(refresh());
   }
 
-  static bool _isOnline(List<ConnectivityResult> r) =>
-      r.any((e) => e != ConnectivityResult.none);
+  Timer? _recheck;
+
+  Future<bool> _reachable() async => kIsWeb ? true : yt.canReachYoutube();
+
+  Future<void> _setOnline(List<ConnectivityResult> r) async {
+    final hinted = r.any((e) => e != ConnectivityResult.none);
+    final now = hinted || await _reachable();
+    if (now != online) {
+      online = now;
+      notifyListeners();
+      if (online && !forceOffline) unawaited(refresh());
+    }
+  }
 
   // ---- Catalog ----
 
   Future<void> refresh() async {
+    // Pull-to-refresh while marked offline: check again for real.
+    if (!online && !forceOffline) await _setOnline(const [ConnectivityResult.none]);
     if (offline || refreshing || channels.isEmpty) return;
     refreshing = true;
     lastError = null;
@@ -297,6 +309,10 @@ class AppState extends ChangeNotifier {
   /// Looks up and approves a channel. Returns it so the UI can confirm.
   Future<ApprovedChannel> addChannel(String input) async {
     final ch = await yt.resolveChannel(input);
+    if (!online) {
+      online = true; // the lookup just worked, so we're online
+      notifyListeners();
+    }
     if (!channels.any((c) => c.id == ch.id)) {
       channels = [...channels, ch];
       await _prefs.setString(_kChannels, jsonEncode(channels.map((c) => c.toJson()).toList()));
@@ -339,6 +355,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _connSub?.cancel();
+    _recheck?.cancel();
     yt.dispose();
     super.dispose();
   }

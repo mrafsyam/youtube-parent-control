@@ -119,6 +119,18 @@ class YoutubeService {
     }
   }
 
+  /// True when YouTube answers, whatever the phone says about its network.
+  Future<bool> canReachYoutube() async {
+    try {
+      final res = await _http
+          .get(Uri.parse('https://www.youtube.com/generate_204'), headers: _headers)
+          .timeout(const Duration(seconds: 6));
+      return res.statusCode < 500;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Best single-file (audio+video) stream, used for both playing and saving.
   Future<MuxedStreamInfo> bestMuxedStream(String videoId) async {
     // YouTube only sometimes includes the single-file stream, so retry a few
