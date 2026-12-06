@@ -83,10 +83,26 @@ class _HomeScreenState extends State<HomeScreen> {
                   : 'Pull down to try again.',
             ),
           ),
-        SliverList.builder(
-          itemCount: feed.length,
-          itemBuilder: (_, i) => VideoCard(video: feed[i], onTap: () => openVideo(context, feed[i])),
-        ),
+        // One column on phones, a grid on wide screens (tablets, browsers).
+        SliverLayoutBuilder(builder: (context, constraints) {
+          final w = constraints.crossAxisExtent;
+          final cols = (w / 420).floor().clamp(1, 4);
+          Widget card(int i) => VideoCard(video: feed[i], onTap: () => openVideo(context, feed[i]));
+          if (cols == 1) return SliverList.builder(itemCount: feed.length, itemBuilder: (_, i) => card(i));
+          final cellW = (w - 16 * (cols + 1)) / cols;
+          return SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            sliver: SliverGrid.builder(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: cols,
+                crossAxisSpacing: 16,
+                mainAxisExtent: cellW * 9 / 16 + 96,
+              ),
+              itemCount: feed.length,
+              itemBuilder: (_, i) => ClipRRect(borderRadius: BorderRadius.circular(12), child: card(i)),
+            ),
+          );
+        }),
       ]),
     );
   }

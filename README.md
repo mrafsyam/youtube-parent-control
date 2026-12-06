@@ -27,9 +27,13 @@ Videos are saved at 360p (the best single-file quality YouTube offers), roughly 
 
 ## Web version (GitHub Pages)
 
-Every push to `main` builds the web version and publishes it to the `gh-pages` branch (see `.github/workflows/pages.yml`).
+Every push to `main` builds the web version and publishes it to the `gh-pages` branch (see `.github/workflows/pages.yml`): https://mrafsyam.github.io/youtube-parent-control/
 
-The web version is a **preview of the interface only**. Browsers block websites from reading YouTube's pages and video streams (CORS), so loading channels, playing videos and saving for offline only work in the phone app.
+Browsers block websites from reading youtube.com directly (CORS), so the web version talks to YouTube through a tiny proxy in `proxy/api/yt.js`, hosted on Vercel. It only forwards to YouTube hosts. The proxy address is set with `--dart-define=YT_PROXY=https://<host>/api/yt` (default `https://raef-tv-proxy.vercel.app/api/yt`).
+
+On the web, adding channels, the home feed, search and Shorts all work. Videos play in YouTube's embedded player, and nothing is saved for offline (that's phone-only). Approved channels are stored in that browser only.
+
+Test locally: `node <runner> proxy/api/yt.js` on port 3999, then `flutter run -d chrome --dart-define=YT_PROXY=http://localhost:3999/api/yt`.
 
 ## Code map
 

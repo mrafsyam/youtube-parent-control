@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
@@ -62,6 +64,45 @@ class _ShortsScreenState extends State<ShortsScreen> {
       );
     }
 
+    // In a browser the embedded player swallows mouse drags, so give
+    // computer users up/down buttons. Touch swiping works as normal.
+    final arrows = kIsWeb
+        ? Positioned(
+            right: 12,
+            top: 0,
+            bottom: 0,
+            child: PointerInterceptor(
+              child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+                IconButton.filledTonal(
+                  tooltip: 'Previous',
+                  icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 32),
+                  onPressed: _index == 0
+                      ? null
+                      : () => _page.previousPage(duration: const Duration(milliseconds: 300), curve: Curves.easeOut),
+                ),
+                const SizedBox(height: 12),
+                IconButton.filledTonal(
+                  tooltip: 'Next',
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 32),
+                  onPressed: _index >= items.length - 1
+                      ? null
+                      : () => _page.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeOut),
+                ),
+              ]),
+            ),
+          )
+        : null;
+
+    return Container(
+      color: Colors.black,
+      child: Stack(fit: StackFit.expand, children: [
+        _pager(items),
+        ?arrows,
+      ]),
+    );
+  }
+
+  Widget _pager(List<VideoItem> items) {
     return Container(
       color: Colors.black,
       child: PageView.builder(
@@ -74,7 +115,7 @@ class _ShortsScreenState extends State<ShortsScreen> {
           // Only build players next to the visible page to save memory.
           if ((i - _index).abs() > 1) return const ColoredBox(color: Colors.black);
           return Stack(fit: StackFit.expand, children: [
-            KidPlayer(
+            buildPlayer(
               key: ValueKey('short-${v.id}'),
               video: v,
               looping: true,

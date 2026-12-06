@@ -123,9 +123,7 @@ class _ParentScreenState extends State<ParentScreen> {
       messenger.showSnackBar(SnackBar(content: Text('Added ${ch.title}')));
     } catch (e) {
       messenger.showSnackBar(SnackBar(
-        content: Text(kIsWeb
-            ? 'Adding channels works in the phone app only.'
-            : "Couldn't find that channel. Paste a link like youtube.com/@name"),
+        content: Text("Couldn't find that channel. Paste a link like youtube.com/@name"),
       ));
     } finally {
       if (mounted) setState(() => _adding = false);

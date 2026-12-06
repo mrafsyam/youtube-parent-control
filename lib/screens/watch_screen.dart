@@ -27,7 +27,7 @@ class WatchScreen extends StatelessWidget {
             aspectRatio: 16 / 9,
             child: Stack(children: [
               Positioned.fill(
-                child: KidPlayer(
+                child: buildPlayer(
                   key: ValueKey(video.id),
                   video: video,
                   onEnded: next.isEmpty ? null : () => openVideo(context, next.first, replace: true),

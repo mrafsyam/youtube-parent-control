@@ -119,9 +119,7 @@ class AppState extends ChangeNotifier {
       }
     }));
     if (errors.isNotEmpty) {
-      lastError = kIsWeb
-          ? 'Videos can only be loaded in the phone app. Browsers block access to YouTube from other websites.'
-          : "Couldn't load: ${errors.join(', ')}";
+      lastError = "Couldn't load: ${errors.join(', ')}";
     }
     refreshing = false;
     await _persistCatalog();

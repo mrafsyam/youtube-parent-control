@@ -10,6 +10,7 @@ import 'package:video_player/video_player.dart';
 import '../app_state.dart';
 import '../models.dart';
 import 'common.dart';
+import 'web_player.dart';
 
 /// Plays a video from the phone if it was saved before, otherwise streams it
 /// (and the app saves it in the background for next time).
@@ -33,6 +34,31 @@ class KidPlayer extends StatefulWidget {
 
   @override
   State<KidPlayer> createState() => _KidPlayerState();
+}
+
+/// Picks the right player: the embedded YouTube player in browsers, the
+/// native player (with offline files) on phones.
+Widget buildPlayer({
+  Key? key,
+  required VideoItem video,
+  bool looping = false,
+  bool active = true,
+  bool showControls = true,
+  BoxFit fit = BoxFit.contain,
+  VoidCallback? onEnded,
+}) {
+  if (kIsWeb) {
+    return WebPlayer(
+        key: key, video: video, looping: looping, active: active, showControls: showControls, onEnded: onEnded);
+  }
+  return KidPlayer(
+      key: key,
+      video: video,
+      looping: looping,
+      active: active,
+      showControls: showControls,
+      fit: fit,
+      onEnded: onEnded);
 }
 
 class _KidPlayerState extends State<KidPlayer> {

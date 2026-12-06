@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import '../models.dart';
+import 'proxy_client.dart';
 
 /// Talks to YouTube without an API key.
 ///
@@ -12,8 +13,11 @@ import '../models.dart';
 /// titles for regular videos. Channel lookup, search and streams use the
 /// library.
 class YoutubeService {
-  final YoutubeExplode _yt = YoutubeExplode();
-  final http.Client _http = http.Client();
+  final http.Client _http;
+  final YoutubeExplode _yt;
+
+  YoutubeService._(this._http) : _yt = YoutubeExplode(httpClient: YoutubeHttpClient(_http));
+  factory YoutubeService() => YoutubeService._(ProxyAwareClient());
 
   static const _headers = {
     'User-Agent':
